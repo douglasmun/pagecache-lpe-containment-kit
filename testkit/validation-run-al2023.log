@@ -1,0 +1,125 @@
+[*] Region: ap-southeast-1  Instance: t3.small  Distro: al2023  Transport: SSM (no SSH)
+[*] SSM instance profile pagecache-lpe-ssm-profile already exists; reusing.
+
+[*] ================= al2023 =================
+[*] Resolving latest al2023 AMI...
+[*] AMI: ami-041fd2572c7575386  (SSM is outbound-only; no inbound rules created)
+[*] Launching instance (SSM instance profile attached, no key pair, no SG ingress)...
+[*] Instance: i-0d0b92e75fa49db87
+[*] Waiting for instance to be running...
+[*] Waiting for SSM agent to register + user-data (bpftrace install) to finish...
+[*] SSM PingStatus: Online. Give user-data a moment to finish package installs...
+[*] Sending kit + running full-fidelity on-box test via SSM (al2023)...
+[*] Command: 358afe69-a499-4f7d-9156-ff4b8584081c  (polling for completion, up to ~10 min)...
+------------------------------------------------------------------
+
+========== 0. Host facts ==========
+6.1.175-219.357.amzn2023.x86_64
+Amazon Linux 2023.12.20260622
+BTF present: yes
+bpftrace: MISSING
+
+========== 1. BASELINE verify (as unprivileged lpetester) -- expect WARN or FAIL ==========
+
+== Host ==
+  kernel: 6.1.175-219.357.amzn2023.x86_64
+  distro: Amazon Linux 2023.12.20260622
+  NOTE: distro backports keep old version strings. Confirm the FIXED package for your
+        exact kernel flavor against your vendor tracker; this script does not assess patch state.
+
+== User-namespace -> CAP_NET_ADMIN path ==
+  [info] kernel.unprivileged_userns_clone not present
+  [info] user.max_user_namespaces = 7369 (hardened value: 0)
+  [info] kernel.apparmor_restrict_unprivileged_userns not present
+  [WARN] Unprivileged user namespaces appear reachable -> both chains can obtain CAP_NET_ADMIN
+  [FAIL] Unprivileged user+net namespace creation SUCCEEDED as lpetester (capability path open)
+
+== Vulnerable module surfaces ==
+  [WARN] act_pedit not loaded but autoload NOT blocked (will load on rule reference)
+  [WARN] esp4 not loaded but autoload NOT blocked (will load on rule reference)
+  [WARN] esp6 not loaded but autoload NOT blocked (will load on rule reference)
+  [WARN] rxrpc not loaded but autoload NOT blocked (will load on rule reference)
+  [WARN] xt_TEE not loaded but autoload NOT blocked (will load on rule reference)
+  [WARN] nf_dup_ipv4 not loaded but autoload NOT blocked (will load on rule reference)
+  [WARN] nf_dup_ipv6 not loaded but autoload NOT blocked (will load on rule reference)
+
+== Containment artifacts present ==
+  [WARN] sysctl hardening file missing
+  [WARN] modprobe block file missing
+
+== Result ==
+  OVERALL: FAIL
+>> baseline verify exit=2 (nonzero is expected pre-harden)
+
+========== 2. HARDEN --dry-run (no changes) ==========
+[*] Selecting user-namespace restriction sysctl set
+[*]   will set user.max_user_namespaces = 0 (current: 7369)
+[*]   (targeted unprivileged_userns_clone knob absent; using blunter max_user_namespaces)
+    would write /etc/sysctl.d/99-pagecache-lpe-hardening.conf:
+      user.max_user_namespaces = 0
+    would run: sysctl --system >/dev/null
+[*] applied sysctl settings
+[*] Writing module-block policy
+    would write /etc/modprobe.d/disable-pagecache-lpe-modules.conf with install overrides for: act_pedit esp4 esp6 rxrpc xt_TEE nf_dup_ipv4 nf_dup_ipv6
+[*] Checking currently-loaded vulnerable modules
+[*] Done. Run ./verify-pagecache-lpe.sh to confirm posture. Patch the kernel as the real fix.
+
+========== 3. HARDEN (apply) + unload loaded modules ==========
+[*] Selecting user-namespace restriction sysctl set
+[*]   will set user.max_user_namespaces = 0 (current: 7369)
+[*]   (targeted unprivileged_userns_clone knob absent; using blunter max_user_namespaces)
+[*] wrote /etc/sysctl.d/99-pagecache-lpe-hardening.conf
+sysctl: setting key "net.ipv4.conf.all.rp_filter": Invalid argument
+sysctl: setting key "net.ipv4.conf.all.accept_source_route": Invalid argument
+sysctl: setting key "net.ipv4.conf.all.promote_secondaries": Invalid argument
+[*] applied sysctl settings
+[*] Writing module-block policy
+[*] wrote /etc/modprobe.d/disable-pagecache-lpe-modules.conf
+[*] Checking currently-loaded vulnerable modules
+[*] Done. Run ./verify-pagecache-lpe.sh to confirm posture. Patch the kernel as the real fix.
+
+========== 4. POST-HARDEN verify (as unprivileged lpetester) -- expect closer to PASS ==========
+
+== Host ==
+  kernel: 6.1.175-219.357.amzn2023.x86_64
+  distro: Amazon Linux 2023.12.20260622
+  NOTE: distro backports keep old version strings. Confirm the FIXED package for your
+        exact kernel flavor against your vendor tracker; this script does not assess patch state.
+
+== User-namespace -> CAP_NET_ADMIN path ==
+  [info] kernel.unprivileged_userns_clone not present
+  [PASS] user.max_user_namespaces = 0
+  [info] kernel.apparmor_restrict_unprivileged_userns not present
+  [PASS] At least one userns restriction is active
+  [PASS] Unprivileged user+net namespace creation was denied for lpetester
+
+== Vulnerable module surfaces ==
+  [PASS] act_pedit not loaded, autoload blocked
+  [PASS] esp4 not loaded, autoload blocked
+  [PASS] esp6 not loaded, autoload blocked
+  [PASS] rxrpc not loaded, autoload blocked
+  [PASS] xt_TEE not loaded, autoload blocked
+  [PASS] nf_dup_ipv4 not loaded, autoload blocked
+  [PASS] nf_dup_ipv6 not loaded, autoload blocked
+
+== Containment artifacts present ==
+  [PASS] sysctl hardening file present
+  [PASS] modprobe block file present
+
+== Result ==
+  OVERALL: PASS
+>> post-harden verify exit=0
+
+========== 5. Assert improvement ==========
+PASS: posture improved or already clean (base=2 post=0)
+
+========== 6. DETECT smoke test (10s capture) ==========
+SKIP: bpftrace and/or kernel BTF missing. Install: apt-get install -y bpftrace
+
+========== DONE ==========
+Terminate this instance now. To re-test detection firing, relaunch and run detect BEFORE harden.
+
+------------------------------------------------------------------
+[*] On-box test status (al2023): Success
+[*] Terminating al2023 instance i-0d0b92e75fa49db87...
+[*] Torn down (al2023).

@@ -1,0 +1,135 @@
+[*] Region: ap-southeast-1  Instance: t3.small  Distro: ubuntu  Transport: SSM (no SSH)
+[*] SSM instance profile pagecache-lpe-ssm-profile already exists; reusing.
+
+[*] ================= ubuntu =================
+[*] Resolving latest ubuntu AMI...
+[*] AMI: ami-0ef5fc922c3794ed9  (SSM is outbound-only; no inbound rules created)
+[*] Launching instance (SSM instance profile attached, no key pair, no SG ingress)...
+[*] Instance: i-0d4b53628ec9946dd
+[*] Waiting for instance to be running...
+[*] Waiting for SSM agent to register + user-data (bpftrace install) to finish...
+[*] SSM PingStatus: Online. Give user-data a moment to finish package installs...
+[*] Sending kit + running full-fidelity on-box test via SSM (ubuntu)...
+[*] Command: c0a90001-b847-4289-b0e3-bdadd800bbed  (polling for completion, up to ~10 min)...
+------------------------------------------------------------------
+
+========== 0. Host facts ==========
+6.17.0-1019-aws
+Ubuntu 24.04.4 LTS
+BTF present: yes
+bpftrace: bpftrace v0.20.2
+
+========== 1. BASELINE verify (as unprivileged lpetester) -- expect WARN or FAIL ==========
+
+== Host ==
+  kernel: 6.17.0-1019-aws
+  distro: Ubuntu 24.04.4 LTS
+  NOTE: distro backports keep old version strings. Confirm the FIXED package for your
+        exact kernel flavor against your vendor tracker; this script does not assess patch state.
+
+== User-namespace -> CAP_NET_ADMIN path ==
+  [info] kernel.unprivileged_userns_clone = 1 (hardened value: 0)
+  [info] user.max_user_namespaces = 7364 (hardened value: 0)
+  [PASS] kernel.apparmor_restrict_unprivileged_userns = 1
+  [PASS] At least one userns restriction is active
+  [FAIL] Unprivileged user+net namespace creation SUCCEEDED as lpetester (capability path open)
+
+== Vulnerable module surfaces ==
+  [WARN] act_pedit not loaded but autoload NOT blocked (will load on rule reference)
+  [WARN] esp4 not loaded but autoload NOT blocked (will load on rule reference)
+  [WARN] esp6 not loaded but autoload NOT blocked (will load on rule reference)
+  [WARN] rxrpc not loaded but autoload NOT blocked (will load on rule reference)
+  [WARN] xt_TEE not loaded but autoload NOT blocked (will load on rule reference)
+  [WARN] nf_dup_ipv4 not loaded but autoload NOT blocked (will load on rule reference)
+  [WARN] nf_dup_ipv6 not loaded but autoload NOT blocked (will load on rule reference)
+
+== Containment artifacts present ==
+  [WARN] sysctl hardening file missing
+  [WARN] modprobe block file missing
+
+== Result ==
+  OVERALL: FAIL
+>> baseline verify exit=2 (nonzero is expected pre-harden)
+
+========== 2. HARDEN --dry-run (no changes) ==========
+[*] Selecting user-namespace restriction sysctl set
+[*]   will set kernel.unprivileged_userns_clone = 0 (current: 1)
+[*]   will set kernel.apparmor_restrict_unprivileged_userns = 1 (current: 1)
+    would write /etc/sysctl.d/99-pagecache-lpe-hardening.conf:
+      kernel.unprivileged_userns_clone = 0
+      kernel.apparmor_restrict_unprivileged_userns = 1
+    would run: sysctl --system >/dev/null
+[*] applied sysctl settings
+[*] Writing module-block policy
+    would write /etc/modprobe.d/disable-pagecache-lpe-modules.conf with install overrides for: act_pedit esp4 esp6 rxrpc xt_TEE nf_dup_ipv4 nf_dup_ipv6
+[*] Checking currently-loaded vulnerable modules
+[*] Done. Run ./verify-pagecache-lpe.sh to confirm posture. Patch the kernel as the real fix.
+
+========== 3. HARDEN (apply) + unload loaded modules ==========
+[*] Selecting user-namespace restriction sysctl set
+[*]   will set kernel.unprivileged_userns_clone = 0 (current: 1)
+[*]   will set kernel.apparmor_restrict_unprivileged_userns = 1 (current: 1)
+[*] wrote /etc/sysctl.d/99-pagecache-lpe-hardening.conf
+[*] applied sysctl settings
+[*] Writing module-block policy
+[*] wrote /etc/modprobe.d/disable-pagecache-lpe-modules.conf
+[*] Checking currently-loaded vulnerable modules
+[*] Done. Run ./verify-pagecache-lpe.sh to confirm posture. Patch the kernel as the real fix.
+
+========== 4. POST-HARDEN verify (as unprivileged lpetester) -- expect closer to PASS ==========
+
+== Host ==
+  kernel: 6.17.0-1019-aws
+  distro: Ubuntu 24.04.4 LTS
+  NOTE: distro backports keep old version strings. Confirm the FIXED package for your
+        exact kernel flavor against your vendor tracker; this script does not assess patch state.
+
+== User-namespace -> CAP_NET_ADMIN path ==
+  [PASS] kernel.unprivileged_userns_clone = 0
+  [info] user.max_user_namespaces = 7364 (hardened value: 0)
+  [PASS] kernel.apparmor_restrict_unprivileged_userns = 1
+  [PASS] At least one userns restriction is active
+  [PASS] Unprivileged user+net namespace creation was denied for lpetester
+
+== Vulnerable module surfaces ==
+  [PASS] act_pedit not loaded, autoload blocked
+  [PASS] esp4 not loaded, autoload blocked
+  [PASS] esp6 not loaded, autoload blocked
+  [PASS] rxrpc not loaded, autoload blocked
+  [PASS] xt_TEE not loaded, autoload blocked
+  [PASS] nf_dup_ipv4 not loaded, autoload blocked
+  [PASS] nf_dup_ipv6 not loaded, autoload blocked
+
+== Containment artifacts present ==
+  [PASS] sysctl hardening file present
+  [PASS] modprobe block file present
+
+== Result ==
+  OVERALL: PASS
+>> post-harden verify exit=0
+
+========== 5. Assert improvement ==========
+PASS: posture improved or already clean (base=2 post=0)
+
+========== 6. DETECT smoke test (10s capture) ==========
+[*] Probe symbol availability:
+    MISSING (inlined/absent): kprobe:tcf_pedit_act  -> delete this probe from the .bt on this kernel
+    resolves: kprobe:xfrm_state_add
+    resolves: kprobe:__pskb_copy_fclone
+[*] Launching detector for 10s; triggering a benign STAGE1 (unshare -Urn true) to prove a fire...
+./detect-pagecache-lpe.bt:79-86: WARNING: tcf_pedit_act is not traceable (either non-existing, inlined, or marked as "notrace"); attaching to it will likely fail
+Attaching 13 probes...
+cannot attach kprobe, Invalid argument
+ERROR: Error attaching probe: 'kprobe:tcf_pedit_act'
+    (unshare denied -- good, userns is hardened; STAGE1 won't fire, which is itself the point)
+>> detector exited (timeout expected).
+   NOTE: if harden blocked userns, STAGE1 correctly will NOT fire. To see the detector
+   fire, run this DETECT step on a fresh box BEFORE step 3 (harden).
+
+========== DONE ==========
+Terminate this instance now. To re-test detection firing, relaunch and run detect BEFORE harden.
+
+------------------------------------------------------------------
+[*] On-box test status (ubuntu): Success
+[*] Terminating ubuntu instance i-0d4b53628ec9946dd...
+[*] Torn down (ubuntu).
